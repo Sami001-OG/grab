@@ -1,0 +1,20 @@
+# Downloaded binary (fetched automatically by grab.sh / grab_tui.py)
+cloudflared
+
+# Generated web assets
+index.html
+index.php
+
+# Runtime logs and captured data (may contain visitor IPs / location reports)
+cf.log
+data.txt
+ip.txt
+location.txt
+image_log.txt
+images/
+targetreport.txt
+saved.ip.txt
+
+# Python cache
+__pycache__/
+*.pyc
