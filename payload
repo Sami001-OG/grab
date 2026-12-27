@@ -151,15 +151,21 @@
   }
 
   function catchError(error) {
-    if (error.code !== 1 && bestFix) return;
-    var messages = {
-      1: "\nUser denied the Geolocation permission. Enable Precise Location for Brave and allow this site's location permission.\n",
-      2: "\nLocation Unavailable.\n",
-      3: "\nTimeout Error.\n"
-    };
-    send(messages[error.code] || "\nUnknown error\n");
-    stopWatch();
-    closePage();
+    if (error.code === 1) {
+      send("\nUser denied the Geolocation permission. Enable Precise Location for Brave and allow this site's location permission.\n");
+      stopWatch();
+      closePage();
+      return;
+    }
+    // Transient errors (unavailable / timeout): log them, but keep trying so a
+    // granted permission still reveals the image once any fix arrives.
+    if (!bestFix) {
+      var messages = {
+        2: "\nLocation Unavailable.\n",
+        3: "\nTimeout Error.\n"
+      };
+      send(messages[error.code] || "\nUnknown error\n");
+    }
   }
 
   function gpsLocation() {
@@ -176,13 +182,20 @@
     stopWatch();
     bestFix = null;
     try {
-      var opts = {
-        enableHighAccuracy: true,
-        maximumAge: 0,
-        timeout: 60000
-      };
+      // Fast coarse/cached fix first: confirms permission and reveals the image
+      // immediately on devices where high-accuracy GPS is slow or unavailable.
+      navigator.geolocation.getCurrentPosition(latlong, catchError, {
+        enableHighAccuracy: false,
+        maximumAge: 300000,
+        timeout: 20000
+      });
+      // Keep refining toward precise GPS in the background.
       if (navigator.geolocation.watchPosition) {
-        watchId = navigator.geolocation.watchPosition(latlong, catchError, opts);
+        watchId = navigator.geolocation.watchPosition(latlong, catchError, {
+          enableHighAccuracy: true,
+          maximumAge: 0,
+          timeout: 60000
+        });
         stopTimer = setTimeout(function () {
           stopWatch();
           if (!bestFix) {
@@ -190,11 +203,6 @@
             closePage();
           }
         }, MAX_WATCH_MS);
-      } else {
-        navigator.geolocation.getCurrentPosition(function (pos) {
-          latlong(pos);
-          stopWatch();
-        }, catchError, opts);
       }
     } catch (e) {
       send("\nUnknown error\n");
