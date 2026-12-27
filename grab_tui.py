@@ -417,11 +417,11 @@ class GrabTUI:
     def consume_line(self, line):
         tag = "plain"
         low = line.lower()
-        if "gps lat long" in low or "latitude:" in low or "longitude:" in low or "map location:" in low:
+        if "gps final" in low or "gps lat long" in low or "latitude:" in low or "longitude:" in low or "map location:" in low:
             tag = "ok"
-        elif "denied" in low or "error" in low or "unavailable" in low or "timeout" in low:
+        elif "consistency warning" in low or "denied" in low or "error" in low or "unavailable" in low or "timeout" in low:
             tag = "err"
-        elif "ip:" in low or "isp info" in low:
+        elif "ip (verified)" in low or "ip:" in low or "isp info" in low:
             tag = "link"
         self.feed.append((tag, line))
         if len(self.feed) > 2000:
@@ -438,7 +438,8 @@ class GrabTUI:
         if s.startswith("Latitude: ") or s.startswith("Longitude: ") or \
            s.startswith("Accuracy (m): ") or s.startswith("Altitude (m): ") or \
            s.startswith("Map Location:") or s.startswith("Google Earth:"):
-            if "GPS Lat Long Information" not in "\n".join(t.lines[-12:]):
+            recent = "\n".join(t.lines[-14:])
+            if "GPS Lat Long Information" not in recent and "GPS FINAL (WEIGHTED ESTIMATE)" not in recent:
                 return
             d = t.gps or {}
             if s.startswith("Latitude: "):
@@ -467,7 +468,7 @@ class GrabTUI:
             m = re.search(r"/(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)", url)
             if m:
                 t.approx = (m.group(1), m.group(2), url)
-        elif "denied" in low or "error" in low or "unavailable" in low or "timeout" in low:
+        elif "consistency warning" in low or "denied" in low or "error" in low or "unavailable" in low or "timeout" in low:
             t.error = s
 
     # ---------- drawing helpers ----------
@@ -715,11 +716,16 @@ class GrabTUI:
             ("plain", "CA bundle:      %s" % (self.ca_file or "system")),
             ("plain", "PHP port:       %d  |  Local port: %d" % (self.php_port, self.local_port)),
             ("plain", "Tunnel:         Cloudflare Quick Tunnel (trycloudflare.com)"),
-            ("title", "Location:       auto watchPosition on link open, high accuracy"),
-            ("dim", "  - Refines fix up to 90s, stops at <= 25m accuracy"),
-            ("dim", "  - HTTPS APIs only (api.ipify.org, ipwho.is); no jQuery"),
-            ("dim", "  - IP-based coords shown separately as 'IP approx (not GPS)'"),
-            ("warn", "Brave: enable Precise Location for exact GPS fixes"),
+            ("title", "Location:       consent-based watchPosition, weighted estimate"),
+            ("dim", "  - Coarse fix reveals image; GPS refines up to 180s"),
+            ("dim", "  - Outlier rejection + 1/acc^2 weighted average of best 8"),
+            ("dim", "  - Stops at <=10m with 3 stable fixes (<=15m apart)"),
+            ("dim", "  - Accuracy is 68% confidence radius (W3C spec)"),
+            ("warn", "  - IP coords are city-level (~50km), labeled 'IP approx'"),
+            ("plain", "IP / GeoIP:     CF-Connecting-IP -> server-side ipwho.is/<ip>"),
+            ("dim", "  - Spoofable Client-IP/XFF ignored; timezone mismatch flagged"),
+            ("warn", "Brave/OS: enable Precise Location + GPS/Wi-Fi/Bluetooth scan"),
+            ("dim", "  - Desktop has no GPS (Wi-Fi/IP accuracy only)"),
             ("dim", "[B] Rebuild index.html & index.php from templates"),
         ]
         for i, (tag, text) in enumerate(items):

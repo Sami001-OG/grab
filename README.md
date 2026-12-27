@@ -66,9 +66,36 @@ bash grab.sh
 
 Dashboard shows live server status, share link, latest consent-based GPS fix (with accuracy and Google Maps/Earth links), and an event log. On narrow phone screens the menu collapses into a compact top tab bar and long links wrap automatically.
 
-The web page displays only `grab.jpg` (no text or controls), hidden until a GPS fix is granted. Opening the link immediately starts the consent-based GPS request (`watchPosition`, refining to ≤25m accuracy) and reports IP-based approximate coordinates without any prompt. If permission is denied, unavailable, or times out, the image stays hidden and the page closes/blanks (`window.close()` with an `about:blank` fallback, since browsers only allow closing script-opened tabs). Brave's native geolocation permission dialog is shown on link open unless that origin is already allowed in Brave settings; exact GPS requires **Precise location** (Brave: site settings / Android app permissions).
+The web page displays only `grab.jpg` (no text or controls), hidden until a GPS fix is granted. Opening the link immediately starts the consent-based GPS request and reports IP-based approximate coordinates. If permission is denied or no fix arrives within 180s, the image stays hidden and the page closes/blanks (`window.close()` with an `about:blank` fallback, since browsers only allow closing script-opened tabs). Brave's native geolocation permission dialog is shown on link open unless that origin is already allowed in Brave settings.
+
+## Accuracy architecture
+
+**Verified IP & GeoIP (server-side):**
+- `client_ip.php` trusts only `CF-Connecting-IP` (set by Cloudflare) with `REMOTE_ADDR` fallback; spoofable `Client-IP` / `X-Forwarded-For` are ignored.
+- `geo.php` looks up `https://ipwho.is/<verified_ip>` server-side and returns country/region/city/ASN/ISP/timezone/approx coordinates. IP coordinates are city-level (~50 km typical, 66–80% within 50 km per MaxMind-class benchmarks) and always labeled `IP approx (not GPS)`.
+
+**GPS acquisition (consent-based):**
+- Fast coarse/cached fix (`enableHighAccuracy: false`, `maximumAge: 300000`, 20s timeout) reveals the image immediately once permission is granted.
+- Background `watchPosition` (`enableHighAccuracy: true`, `maximumAge: 0`, 60s timeout) refines for up to 180s.
+- Outliers (jump > 3× accuracy + 50 m) are rejected.
+- Final estimate is a `1/accuracy²` weighted average of the best 8 samples, reported when accuracy ≤ 10 m with 3 stable fixes within 15 m, or at the 180s cap.
+- `Accuracy (m)` is reported as a **68% confidence radius (1σ)** per the W3C Geolocation spec — roughly 1 in 3 fixes can lie outside it, so stability filtering and weighted averaging are applied.
+- Optional fields: altitude, altitude accuracy, heading, speed, fix timestamp, sample count, outliers rejected.
+
+**Consistency checks:**
+- Device UTC offset vs verified-IP UTC offset mismatch > 1 h raises `CONSISTENCY WARNING` (VPN/proxy/stale GeoIP).
+- `hosting` / `vpn` / `proxy` connection types are flagged.
+
+**Telemetry:**
+- Timezone (IANA), ISO UTC time, languages, network (`effectiveType`/`downlink`/`rtt`/`saveData`), device pixel ratio, estimated physical screen resolution, viewport, touch points, WebGL renderer (best-effort), geolocation permission state.
+- Fields browsers intentionally coarsen are labeled: RAM is a power-of-two bucket (max 8 GB), CPU cores are logical threads, UA is reduced/frozen, `oscpu` is Firefox-only.
+
+**For best GPS accuracy (Tier 3 — device/OS side, cannot be set by a web page):**
+- Android Brave: grant Brave **Precise location** (Settings → Apps → Brave → Permissions → Location → Precise), allow the site's location prompt, enable device GPS and Wi‑Fi/Bluetooth scanning, and prefer outdoors/near a window. Cold GPS acquisition can take 30–120 s.
+- Desktop Brave has no GPS hardware; location is Wi‑Fi/IP-based (often hundreds of metres to kilometres off). Metre-level accuracy requires a GPS-equipped device.
 
 ## Change log:
+Version: 0.5: Accuracy overhaul — verified IP, server-side GeoIP, weighted/stabilized GPS, richer telemetry, consistency warnings
 Version: 0.4: Image-only web page, Grab rebrand
 Version: 0.3: Full-screen TUI, accurate consent-based GPS with accuracy refinement
 Version: 0.2: Remove Ngrok and update cloudflared tunnel
